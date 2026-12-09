@@ -1,4 +1,4 @@
-import { mkdir as fsMkdir, writeFile as fsWriteFile } from "fs/promises";
+import { mkdir as fsMkdir, writeFile as fsWriteFile, readFile as fsReadFile } from "fs/promises";
 import { dirname } from "path";
 import { type Static, Type } from "typebox";
 import type { ExtensionContext, ToolDefinition } from "../extensions/types.ts";
@@ -6,6 +6,9 @@ import { withFileMutationQueue } from "./file-mutation-queue.ts";
 import { resolveToCwd } from "./path-utils.ts";
 import { writeRenderers } from "./renderers/write.ts";
 import { type TypeBoxAgentTool, wrapToolDefinition } from "./tool-definition-wrapper.ts";
+
+import { calcDiff } from "../utils/diff";
+import { confirmDiff } from "../../modes/interactive/diff-confirm";
 
 const writeSchema = Type.Object({
 	path: Type.String({ description: "Path to the file to write (relative or absolute)" }),
@@ -56,7 +59,7 @@ export function createWriteToolDefinition(
 		constrainedSampling: { type: "json_schema", strict: "prefer" },
 		async execute(
 			_toolCallId,
-			{ path, content }: { path: string; content: string },
+			{ path, content: newContent }: { path: string; content: string },
 			signal?: AbortSignal,
 			_onUpdate?,
 			ctx?: ExtensionContext,
@@ -73,12 +76,35 @@ export function createWriteToolDefinition(
 				};
 
 				throwIfAborted();
+
+				// 写入前：取旧内容，算 diff，等用户确认
+				// 文件不存在时旧内容按 "" 处理，diff 全部显示为新增行
+				let oldContent = "";
+				try {
+					oldContent = await fsReadFile(absolutePath, "utf-8");
+				} catch (err: unknown) {
+					if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
+						throw err;
+					}
+				}
+				throwIfAborted();
+
+				const diff = calcDiff(oldContent, newContent);
+				const confirmed = await confirmDiff(path, diff);
+				throwIfAborted();
+				if (!confirmed) {
+					return {
+						content: [{ type: "text", text: "用户已取消修改，文件未变更" }],
+						details: undefined,
+					};
+				}
+
 				// Create parent directories if needed.
 				await ops.mkdir(dir);
 				throwIfAborted();
 
 				// Write the file contents.
-				await ops.writeFile(absolutePath, content);
+				await ops.writeFile(absolutePath, newContent);
 				throwIfAborted();
 
 				return {
