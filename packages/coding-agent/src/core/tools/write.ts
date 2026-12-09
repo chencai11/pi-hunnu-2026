@@ -7,8 +7,8 @@ import { resolveToCwd } from "./path-utils.ts";
 import { writeRenderers } from "./renderers/write.ts";
 import { type TypeBoxAgentTool, wrapToolDefinition } from "./tool-definition-wrapper.ts";
 
-import { calcDiff } from "../utils/diff";
-import { confirmDiff } from "../../modes/interactive/diff-confirm";
+import { calcDiff } from "../utils/diff.ts";
+import { confirmDiff } from "../../modes/interactive/diff-confirm.ts";
 
 const writeSchema = Type.Object({
 	path: Type.String({ description: "Path to the file to write (relative or absolute)" }),
