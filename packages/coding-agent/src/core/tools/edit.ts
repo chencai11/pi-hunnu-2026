@@ -1,6 +1,8 @@
 import { constants } from "fs";
 import { access as fsAccess, readFile as fsReadFile, writeFile as fsWriteFile } from "fs/promises";
 import { type Static, Type } from "typebox";
+import { calcDiff } from "../utils/diff.ts";
+import { confirmDiff } from "../../modes/interactive/diff-confirm.ts";
 import { splitBom } from "../../utils/text.ts";
 import type { ExtensionContext, ToolDefinition } from "../extensions/types.ts";
 import {
@@ -197,9 +199,24 @@ export function createEditToolDefinition(
 				// Splice into the original text, so untouched lines keep their line endings. Without any CR
 				// the original is the normalized text, and the normalized result is already final.
 				const finalContent =
-					bom + (content === normalizedContent ? newContent : applyReplacementsToOriginal(content, replacements));
-				await ops.writeFile(absolutePath, finalContent);
-				throwIfAborted();
+                    bom + (content === normalizedContent ? newContent : applyReplacementsToOriginal(content, replacements));
+
+                // 写文件前先展示 diff，由用户确认；取消则不写入
+                const confirmed = await confirmDiff(path, calcDiff(baseContent, newContent));
+                if (!confirmed) {
+                    return {
+                        content: [
+                            {
+                                type: "text",
+                                text: `用户取消了修改：${path} 未变更。`,
+                            },
+                        ],
+                        details: editDiff,
+                    };
+                }
+                throwIfAborted();
+
+                await ops.writeFile(absolutePath, finalContent);
 
 				return {
 					content: [
